@@ -53,10 +53,11 @@ await step('add a second configured model', async () => {
 await p.screenshot({ path: scheme + '-pool-01-models.png' });
 
 await step('create a pool with both models and make it the default', async () => {
+  await p.locator('summary').filter({ hasText: /^Model pools$/ }).click();
   await p.getByPlaceholder('Coding pool').fill('Everything');
   await p.getByRole('button', { name: 'Add pool' }).click();
   await p.waitForTimeout(300);
-  const poolCard = p.locator('div.card', { hasText: 'Pool name' }).first();
+  const poolCard = p.getByRole('tabpanel', { name: 'Everything' });
   const addToPool = poolCard.getByRole('combobox').last();
   const qwen = (await addToPool.locator('option').allTextContents()).find((t) => /local-qwen/.test(t));
   if (!qwen) throw new Error('the new model is not offered to the pool');

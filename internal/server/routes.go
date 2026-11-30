@@ -497,6 +497,19 @@ func (s *Server) routes() map[string]handler {
 			}
 			return okResult{true}, e.Store.SetModelPrice(ctx, p)
 		}),
+		"jev/keyStatus": bind(func(ctx context.Context, c *conn, _ empty) (any, error) {
+			return e.JevKeyStatus()
+		}),
+		"jev/setKey": bind(func(ctx context.Context, c *conn, p struct {
+			Key string `json:"key"`
+		}) (any, error) { return okResult{true}, e.SetJevKey(p.Key) }),
+		"jev/removeKey": bind(func(ctx context.Context, c *conn, _ empty) (any, error) {
+			return okResult{true}, e.RemoveJevKey()
+		}),
+		"jev/review": bind(func(ctx context.Context, c *conn, p struct {
+			ThreadID string `json:"threadId"`
+			TurnID   string `json:"turnId"`
+		}) (any, error) { return e.ReviewWithJev(ctx, p.ThreadID, p.TurnID) }),
 		protocol.MethodRoutingGet: bind(func(ctx context.Context, c *conn, _ empty) (any, error) {
 			return e.RoutingConfig(), nil
 		}),

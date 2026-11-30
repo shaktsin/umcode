@@ -209,11 +209,12 @@ type ConfiguredModel struct {
 func (m ConfiguredModel) IsEnabled() bool { return m.Enabled == nil || *m.Enabled }
 
 type ModelPool struct {
-	ID       string   `yaml:"id"`
-	Name     string   `yaml:"name"`
-	Strategy string   `yaml:"strategy"`
-	Models   []string `yaml:"models"`
-	Enabled  *bool    `yaml:"enabled"`
+	JevReview bool     `yaml:"jev_review"`
+	ID        string   `yaml:"id"`
+	Name      string   `yaml:"name"`
+	Strategy  string   `yaml:"strategy"`
+	Models    []string `yaml:"models"`
+	Enabled   *bool    `yaml:"enabled"`
 }
 
 func (p ModelPool) IsEnabled() bool { return p.Enabled == nil || *p.Enabled }

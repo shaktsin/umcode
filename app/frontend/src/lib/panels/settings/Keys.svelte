@@ -4,15 +4,19 @@
   import { errMsg, fmtUsd, relTime } from '$lib/format';
   import { dialog } from '$lib/stores/dialog.svelte';
   import { providerTiles } from '$lib/providerTiles';
+  import JevKey from './JevKey.svelte';
   import ProviderTile from './ProviderTile.svelte';
   import type { ChatGPTSignInResult, ChatGPTSignInStart, Credential, CredentialTestResult } from '$lib/types';
 
   const providerNames: Record<string, string> = {
     claude: 'Anthropic Claude', openai: 'OpenAI', gemini: 'Google Gemini', openai_compatible: 'OpenAI-compatible (Ollama, LM Studio, vLLM…)',
   };
-  const tiles = $derived(providerTiles(app.providers, app.credentials));
+  let { openProvider = $bindable<string | null>(null), jevConfigured = $bindable<boolean | undefined>() }: {
+    openProvider?: string | null;
+    jevConfigured?: boolean;
+  } = $props();
+  const tiles = $derived(providerTiles(app.providers, app.credentials, jevConfigured));
 
-  let openProvider = $state<string | null>(null);
   let provider = $state('claude');
   let label = $state('');
   let secret = $state('');
@@ -164,7 +168,9 @@
   {/each}
 </div>
 
-{#if openProvider !== null}
+{#if openProvider === 'typesafe'}
+  <JevKey bind:configured={jevConfigured} oncancel={() => openProvider = null} />
+{:else if openProvider !== null}
   <form class="card p-4 mb-4 space-y-3" onsubmit={(e) => { e.preventDefault(); if (!viaChatGPT) add(); }}>
     <div class="grid grid-cols-2 gap-3">
       {#if !viaChatGPT}

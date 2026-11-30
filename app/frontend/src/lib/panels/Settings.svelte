@@ -1,5 +1,6 @@
 <script lang="ts">
   import { app } from '$lib/stores/app.svelte';
+  import { tick } from 'svelte';
   import Keys from './settings/Keys.svelte';
   import Models from './settings/Models.svelte';
   import ComplexityTab from './settings/Complexity.svelte';
@@ -16,6 +17,26 @@
     { id: 'engine', label: 'Engine & app' },
   ] as const;
   let tab = $state<(typeof tabs)[number]['id']>(tabs.some((t) => t.id === app.settingsTab) ? (app.settingsTab as (typeof tabs)[number]['id']) : 'keys');
+  let openProvider = $state<string | null>(null);
+  let jevConfigured = $state<boolean | undefined>(undefined);
+  $effect(() => {
+    jevConfigured = undefined;
+    if (app.conn !== 'open') return;
+    let current = true;
+    void app.try<boolean>('jev/keyStatus', {}).then((saved) => {
+      if (current && typeof saved === 'boolean') jevConfigured = saved;
+    });
+    return () => { current = false; };
+  });
+  let keepPoolDraft = $state(false);
+
+  async function openJevProvider() {
+    keepPoolDraft = true;
+    openProvider = 'typesafe';
+    tab = 'keys';
+    await tick();
+    document.getElementById('jev-provider-key')?.focus();
+  }
 </script>
 
 <h1 class="page-title mb-3">Settings</h1>
@@ -29,15 +50,17 @@
   {#each tabs as t}
     <button
       class="px-3 py-2 text-sm -mb-px border-b-2 {tab === t.id ? 'border-clay text-ink' : 'border-transparent text-muted hover:text-ink'}"
-      onclick={() => (tab = t.id)}
+      onclick={() => { if (tab !== 'keys') openProvider = null; tab = t.id; keepPoolDraft = keepPoolDraft && tab === 'keys'; }}
     >{t.label}</button>
   {/each}
 </div>
 
-{#if tab === 'keys'}<Keys />
-{:else if tab === 'models'}<Models />
+{#if tab === 'models' || keepPoolDraft}
+  <div hidden={tab !== 'models'}><Models {jevConfigured} {openJevProvider} /></div>
+{/if}
+{#if tab === 'keys'}<Keys bind:jevConfigured bind:openProvider />
 {:else if tab === 'complexity'}<ComplexityTab />
 {:else if tab === 'computer-use'}<ComputerUse />
 {:else if tab === 'optimization'}<TokenOptimization />
-{:else}<Engine />
+{:else if tab === 'engine'}<Engine />
 {/if}
