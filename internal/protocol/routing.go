@@ -18,11 +18,12 @@ type ConfiguredModel struct {
 // how to order them: "priority" keeps the order the user gave, and the others
 // rank by what the complexity tiers rank by.
 type ModelPool struct {
-	ID       string   `json:"id"`
-	Name     string   `json:"name"`
-	Strategy string   `json:"strategy"`
-	Models   []string `json:"models"`
-	Enabled  bool     `json:"enabled"`
+	JevReview bool     `json:"jevReview,omitempty"`
+	ID        string   `json:"id"`
+	Name      string   `json:"name"`
+	Strategy  string   `json:"strategy"`
+	Models    []string `json:"models"`
+	Enabled   bool     `json:"enabled"`
 }
 
 // Pool strategies.

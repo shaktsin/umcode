@@ -196,6 +196,7 @@ export interface ConfiguredModel {
 }
 
 export interface ModelPool {
+  jevReview?: boolean;
   id: string;
   name: string;
   strategy: 'priority' | 'balanced' | 'quality' | 'fast' | 'cheap';

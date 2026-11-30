@@ -32,7 +32,7 @@ func (e *Engine) loadRouting(ctx context.Context) error {
 	}
 	for _, p := range e.Cfg.Models.Pools {
 		e.routing.Pools = append(e.routing.Pools, protocol.ModelPool{
-			ID: p.ID, Name: p.Name, Strategy: p.Strategy, Models: append([]string(nil), p.Models...), Enabled: p.IsEnabled(),
+			ID: p.ID, Name: p.Name, Strategy: p.Strategy, JevReview: p.JevReview, Models: append([]string(nil), p.Models...), Enabled: p.IsEnabled(),
 		})
 	}
 	e.routing.DefaultPool = e.Cfg.Models.DefaultPool

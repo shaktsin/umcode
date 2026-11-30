@@ -25,14 +25,17 @@ const subtitles: Record<string, string> = {
 
 const ADD_ID = 'openai_compatible';
 
-export function providerTiles(providers: Provider[], credentials: Credential[]): ProviderTileModel[] {
+export function providerTiles(providers: Provider[], credentials: Credential[], jevConfigured = false): ProviderTileModel[] {
   const known = providers.length ? providers : Object.keys(names).map((id) => ({ id, displayName: names[id] }));
   const listed = new Set(known.map((p) => p.id));
   const unlisted = [...new Set(credentials.map((c) => c.provider))]
     .filter((id) => !listed.has(id))
     .map((id) => ({ id, displayName: id }));
-  const ordered = [...known.filter((p) => p.id !== ADD_ID), ...unlisted, ...known.filter((p) => p.id === ADD_ID)];
+  const ordered = [...known.filter((p) => p.id !== ADD_ID), ...unlisted, { id: 'typesafe', displayName: 'TypeSafe' }, ...known.filter((p) => p.id === ADD_ID)];
   return ordered.map((p) => {
+    if (p.id === 'typesafe') {
+      return { id: p.id, name: 'TypeSafe', subtitle: 'Jev reviews', connected: jevConfigured, keyCount: Number(jevConfigured), isAdd: false };
+    }
     const keyCount = credentials.filter((c) => c.provider === p.id && c.enabled).length;
     return {
       id: p.id,

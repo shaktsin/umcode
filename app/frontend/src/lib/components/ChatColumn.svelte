@@ -10,6 +10,7 @@
   import { dialog } from '$lib/stores/dialog.svelte';
   import { usageLine, fmtUsd } from '$lib/format';
   import ItemView from './ItemView.svelte';
+  import JevReview from './JevReview.svelte';
   import ChatError from './ChatError.svelte';
   import { taskFailurePresentation, executionOutcomePresentation, isProvisionalExecution } from '$lib/taskOutcome';
   import ToolCall from './ToolCall.svelte';
@@ -373,6 +374,9 @@
                   <p class="mt-2 text-[10px] text-faint">Progress updates show observed actions; private model reasoning isn’t shown.</p>
                 </div>
               </details>
+            {/if}
+            {#if g.turn?.status === 'completed' && g.turn.selection?.provider === 'pool' && app.routing?.pools.some((p) => p.id === g.turn?.selection.model && p.enabled && p.jevReview)}
+              <JevReview turn={g.turn} />
             {/if}
             {#if g.turn && g.turn.status !== 'running'}
               {#if g.turn.status === 'failed' && taskFailure.showTurnError && !g.items.some((item) => item.kind === 'error' && item.text === g.turn?.error)}

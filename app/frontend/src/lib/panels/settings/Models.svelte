@@ -1,16 +1,64 @@
-<script lang="ts">
-  import ModelCapacitySettings from './ModelCapacitySettings.svelte';
-  import { ArrowDown, ArrowUp, Plus, RefreshCw, Save, Trash2 } from '@lucide/svelte';
+<script module lang="ts">
   import { app } from '$lib/stores/app.svelte';
   import { errMsg } from '$lib/format';
-  import type { ConfiguredModel, ModelHealthRow, ModelPool, RoutingConfig } from '$lib/types';
+  import type { RoutingConfig } from '$lib/types';
 
   let draft = $state<RoutingConfig>({ models: [], pools: [] });
-  let loaded = $state(false);
+  let revision = 0;
   let dirty = $state(false);
   let saving = $state(false);
+  let selectedPoolId = $state('');
+  let poolsOpen = $state(false);
+
+  let queued: { config: RoutingConfig; revision: number; notify: boolean } | undefined;
+
+  async function save(notify = false) {
+    queued = { config: $state.snapshot(draft), revision, notify };
+    if (saving) return;
+    saving = true;
+    try {
+      while (queued) {
+        const request = queued;
+        queued = undefined;
+        try {
+          app.routing = await app.call<RoutingConfig>('routing/set', request.config);
+          if (revision === request.revision) dirty = false;
+          window.dispatchEvent(new CustomEvent('umcode:routing'));
+          if (request.notify) app.toast('info', 'Models and pools saved.');
+        } catch (error) {
+          app.toast('error', errMsg(error));
+        }
+      }
+    } finally {
+      saving = false;
+    }
+  }
+</script>
+
+<script lang="ts">
+  let { jevConfigured, openJevProvider }: { jevConfigured?: boolean; openJevProvider: () => void } = $props();
+  import ModelCapacitySettings from './ModelCapacitySettings.svelte';
+  import { ArrowDown, ArrowUp, Plus, RefreshCw, Save, Trash2 } from '@lucide/svelte';
+  import type { ConfiguredModel, ModelHealthRow, ModelPool } from '$lib/types';
+
   let newModel = $state({ name: '', provider: 'claude', model: '' });
   let newPoolName = $state('');
+  const pool = $derived(draft.pools.find((item) => item.id === selectedPoolId) ?? draft.pools[0]);
+
+  function navigateTabs(event: KeyboardEvent, index: number) {
+    const count = draft.pools.length;
+    let next: number;
+    switch (event.key) {
+      case 'ArrowRight': next = (index + 1) % count; break;
+      case 'ArrowLeft': next = (index + count - 1) % count; break;
+      case 'Home': next = 0; break;
+      case 'End': next = count - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    selectedPoolId = draft.pools[next].id;
+    document.getElementById(`pool-tab-${selectedPoolId}`)?.focus();
+  }
   let health = $state<ModelHealthRow[]>([]);
 
   const providerNames: Record<string, string> = {
@@ -18,10 +66,9 @@
   };
 
   $effect(() => {
-    if (!loaded && app.routing) {
+    if (!dirty && app.catalogReady) {
       // $state.snapshot first: a reactive proxy cannot be structured-cloned.
       draft = structuredClone($state.snapshot(app.routing));
-      loaded = true;
     }
   });
 
@@ -57,7 +104,10 @@
     return `${prefix}_${crypto.randomUUID().replaceAll('-', '').slice(0, 12)}`;
   }
 
-  function changed() { dirty = true; }
+  function changed() {
+    revision++;
+    dirty = true;
+  }
 
   function addModel() {
     const name = newModel.name.trim();
@@ -114,15 +164,18 @@
   }
 
   function addPool() {
+    if (saving || !app.catalogReady) return;
     const name = newPoolName.trim();
     const first = draft.models.find((m) => m.enabled);
     if (!name || !first) {
       app.toast('error', first ? 'Pool name is required.' : 'Add an enabled model before creating a pool.');
       return;
     }
-    draft.pools.push({ id: idFor('pool'), name, strategy: 'priority', models: [first.id], enabled: true });
+    selectedPoolId = idFor('pool');
+    draft.pools.push({ id: selectedPoolId, name, strategy: 'priority', models: [first.id], enabled: true });
     newPoolName = '';
     changed();
+    void save();
   }
 
   function removePool(id: string) {
@@ -135,6 +188,7 @@
     if (id && !pool.models.includes(id)) {
       pool.models.push(id);
       changed();
+      void save();
     }
   }
 
@@ -145,6 +199,7 @@
     }
     pool.models = pool.models.filter((modelID) => modelID !== id);
     changed();
+    void save();
   }
 
   function move(pool: ModelPool, index: number, direction: -1 | 1) {
@@ -152,28 +207,13 @@
     if (next < 0 || next >= pool.models.length) return;
     [pool.models[index], pool.models[next]] = [pool.models[next], pool.models[index]];
     changed();
+    void save();
   }
 
   function modelByID(id: string): ConfiguredModel | undefined {
     return draft.models.find((m) => m.id === id);
   }
 
-  async function save() {
-    saving = true;
-    try {
-      const result = await app.call<RoutingConfig>('routing/set', $state.snapshot(draft));
-      app.routing = result;
-      draft = structuredClone(result);
-      dirty = false;
-      // Open chats are showing what they would run on; that just changed.
-      window.dispatchEvent(new CustomEvent('umcode:routing'));
-      app.toast('info', 'Models and pools saved.');
-    } catch (e) {
-      app.toast('error', errMsg(e));
-    } finally {
-      saving = false;
-    }
-  }
 </script>
 
 <div class="flex items-start gap-4 mb-5">
@@ -181,7 +221,7 @@
     <h2 class="text-base font-semibold text-ink">Models</h2>
     <p class="text-sm text-muted mt-1 max-w-2xl">Choose models from your provider catalog to make them available in chats. Access is verified when you use a model.</p>
   </div>
-  <button class="btn-primary ml-auto" disabled={!dirty || saving} onclick={save}>
+  <button class="btn-primary ml-auto" disabled={!dirty || saving} onclick={() => save(true)}>
     <Save class="w-4 h-4" />{saving ? 'Saving' : 'Save changes'}
   </button>
 </div>
@@ -245,7 +285,7 @@
  {/each}
 </details>
 
-<details class="card p-4 mb-8">
+<details class="card p-4 mb-5">
   <summary class="cursor-pointer text-sm font-medium text-ink">Add a custom model ID</summary>
   <p class="text-xs text-muted mt-2 mb-3">For compatible providers or model IDs not listed in the catalog.</p>
   <div class="grid grid-cols-1 md:grid-cols-[minmax(9rem,1fr)_10rem_minmax(12rem,1.5fr)_auto] gap-2.5 items-end">
@@ -267,70 +307,91 @@
   {/if}
 </details>
 
-<div class="mb-4">
-  <div class="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_13rem] items-end gap-3">
-    <div>
-      <h2 class="text-base font-semibold text-ink">Model pools</h2>
-      <p class="text-sm text-muted mt-1 max-w-2xl">Pools try configured models in order. Quota and rate-limit failures move to the next provider automatically.</p>
-    </div>
-    <label class="form-field ml-auto w-52">
-      <span>Default for new chats</span>
-      <select class="select w-full" bind:value={draft.defaultPool} onchange={changed}>
-        <option value={undefined}>No default pool</option>
-        {#each draft.pools.filter((p) => p.enabled) as pool}<option value={pool.id}>{pool.name}</option>{/each}
-      </select>
-    </label>
-  </div>
-</div>
-
-<div class="space-y-3 mb-4">
-  {#each draft.pools as pool (pool.id)}
-    <div class="card p-4">
-      <div class="grid grid-cols-[minmax(10rem,1fr)_10rem_auto_auto] gap-3 items-end mb-3">
-        <label class="form-field"><span>Pool name</span><input class="input" bind:value={pool.name} oninput={changed} /></label>
-        <label class="form-field">
-          <span>Strategy</span>
-          <select class="select w-full" bind:value={pool.strategy} onchange={changed}>
-            <option value="priority">Priority</option><option value="balanced">Balanced</option><option value="quality">Quality</option><option value="fast">Fast</option><option value="cheap">Low cost</option>
-          </select>
-        </label>
-        <label class="inline-flex items-center gap-2 h-9 text-xs text-muted whitespace-nowrap"><input type="checkbox" bind:checked={pool.enabled} onchange={changed} /> Enabled</label>
-        <button class="icon-btn h-9" title="Remove pool" aria-label="Remove pool" onclick={() => removePool(pool.id)}><Trash2 class="w-4 h-4" /></button>
-      </div>
-
-      <div class="rounded-lg border border-line overflow-hidden">
-        {#each pool.models as modelID, index (modelID)}
-          {@const model = modelByID(modelID)}
-          <div class="flex items-center gap-3 px-3 py-2 border-b border-line last:border-b-0">
-            <span class="w-5 text-xs tabular-nums text-muted">{index + 1}</span>
-            <div class="min-w-0 flex-1">
-              <div class="text-sm text-ink truncate">{model?.name ?? 'Missing model'}</div>
-              <div class="text-[11px] text-muted font-mono truncate">{model ? `${model.provider}/${model.model}` : modelID}</div>
-            </div>
-            <button class="icon-btn" disabled={index === 0} title="Move up" aria-label="Move up" onclick={() => move(pool, index, -1)}><ArrowUp class="w-3.5 h-3.5" /></button>
-            <button class="icon-btn" disabled={index === pool.models.length - 1} title="Move down" aria-label="Move down" onclick={() => move(pool, index, 1)}><ArrowDown class="w-3.5 h-3.5" /></button>
-            <button class="icon-btn" title="Remove from pool" aria-label="Remove from pool" onclick={() => removeFromPool(pool, modelID)}><Trash2 class="w-3.5 h-3.5" /></button>
-          </div>
-        {/each}
-      </div>
-
-      <label class="form-field mt-3 max-w-sm">
-        <span>Add model to pool</span>
-        <select class="select w-full" value="" onchange={(e) => { addToPool(pool, e.currentTarget.value); e.currentTarget.value = ''; }}>
-          <option value="">Choose a configured model</option>
-          {#each draft.models.filter((m) => !pool.models.includes(m.id)) as model}
-            <option value={model.id}>{model.name} ({model.provider}/{model.model})</option>
-          {/each}
+<details class="card p-4 mb-5" bind:open={poolsOpen}>
+  <summary class="cursor-pointer text-sm font-medium text-ink">Model pools</summary>
+  <p class="text-xs text-muted mt-2">Group models so chat can switch when a model reaches a quota or rate limit.</p>
+  <div class="my-4 flex flex-wrap items-end gap-x-8 gap-y-3">
+    <form class="flex flex-wrap items-end gap-2" onsubmit={(event) => { event.preventDefault(); addPool(); }}>
+      <label class="form-field min-w-0"><span>New pool name</span><input class="input w-full" placeholder="Coding pool" bind:value={newPoolName} /></label>
+      <button type="submit" class="btn-outline h-9" disabled={!newPoolName.trim() || saving || !app.catalogReady}><Plus class="w-4 h-4" /> {dirty ? 'Save changes and add pool' : 'Add pool'}</button>
+    </form>
+    {#if draft.pools.length}
+      <label class="form-field">
+        <span>Default for new chats</span>
+        <select class="select w-full" bind:value={draft.defaultPool} onchange={changed}>
+          <option value={undefined}>No default pool</option>
+          {#each draft.pools.filter((p) => p.enabled) as pool}<option value={pool.id}>{pool.name}</option>{/each}
         </select>
       </label>
-    </div>
-  {/each}
-</div>
-
-<div class="card p-4">
-  <h3 class="text-sm font-semibold text-ink mb-3">Add pool</h3>
-  <div class="flex items-end gap-3 max-w-xl">
-    <label class="form-field flex-1"><span>Pool name</span><input class="input" placeholder="Coding pool" bind:value={newPoolName} /></label>
-    <button class="btn-outline h-9 whitespace-nowrap shrink-0" onclick={addPool}><Plus class="w-4 h-4" />Add pool</button>
+    {/if}
   </div>
-</div>
+
+  {#if pool}
+    <div role="tablist" aria-label="Model pools" class="flex gap-1 overflow-x-auto border-b border-line mb-3">
+      {#each draft.pools as item, index (item.id)}
+        <button type="button" role="tab" id={`pool-tab-${item.id}`}
+          aria-selected={pool.id === item.id} aria-controls="selected-pool-panel"
+          tabindex={pool.id === item.id ? 0 : -1}
+          class="px-3 py-2 whitespace-nowrap border-b-2 {pool.id === item.id ? 'border-clay text-ink' : 'border-transparent text-muted hover:text-ink'}"
+          onclick={() => selectedPoolId = item.id} onkeydown={(event) => navigateTabs(event, index)}
+        >{item.name.trim() || 'Unnamed pool'}</button>
+      {/each}
+    </div>
+    <div id="selected-pool-panel" class="pt-1" role="tabpanel" aria-labelledby={`pool-tab-${pool.id}`}>
+        <div class="grid grid-cols-2 md:grid-cols-[minmax(10rem,1fr)_10rem_auto_auto] gap-3 items-end mb-3">
+          <label class="form-field"><span>Pool name</span><input class="input" bind:value={pool.name} oninput={changed} /></label>
+          <label class="form-field">
+            <span>Strategy</span>
+            <select class="select w-full" bind:value={pool.strategy} onchange={changed}>
+              <option value="priority">Priority</option><option value="balanced">Balanced</option><option value="quality">Quality</option><option value="fast">Fast</option><option value="cheap">Low cost</option>
+            </select>
+          </label>
+          <label class="inline-flex items-center gap-2 h-9 text-xs text-muted whitespace-nowrap"><input type="checkbox" bind:checked={pool.enabled} onchange={changed} /> Enabled</label>
+          <button class="icon-btn h-9" title="Remove pool" aria-label="Remove pool" onclick={() => removePool(pool.id)}><Trash2 class="w-4 h-4" /></button>
+        </div>
+
+        <div class="mb-3">
+          <label class="flex items-center gap-2 text-sm">
+            <input type="checkbox" bind:checked={pool.jevReview} onchange={changed} aria-describedby="jev-provider-help" /> Review with Jev on demand
+          </label>
+          <p id="jev-provider-help" class="mt-1 text-xs text-muted">
+            {#if jevConfigured === true}
+              Jev uses your saved TypeSafe API key.
+            {:else}
+              Jev reviews require a TypeSafe API key.
+            {/if}
+            <button type="button" class="text-accent underline" onclick={openJevProvider}>
+              {jevConfigured === true ? 'Manage key in Providers' : jevConfigured === false ? 'Add key in Providers' : 'Open TypeSafe in Providers'}
+            </button>
+          </p>
+        </div>
+        <div class="rounded-lg border border-line overflow-hidden">
+          {#each pool.models as modelID, index (modelID)}
+            {@const model = modelByID(modelID)}
+            <div class="flex items-center gap-3 px-3 py-2 border-b border-line last:border-b-0">
+              <span class="w-5 text-xs tabular-nums text-muted">{index + 1}</span>
+              <div class="min-w-0 flex-1">
+                <div class="text-sm text-ink truncate">{model?.name ?? 'Missing model'}</div>
+                <div class="text-[11px] text-muted font-mono truncate">{model ? `${model.provider}/${model.model}` : modelID}</div>
+              </div>
+              <button class="icon-btn" disabled={index === 0} title="Move up" aria-label="Move up" onclick={() => move(pool, index, -1)}><ArrowUp class="w-3.5 h-3.5" /></button>
+              <button class="icon-btn" disabled={index === pool.models.length - 1} title="Move down" aria-label="Move down" onclick={() => move(pool, index, 1)}><ArrowDown class="w-3.5 h-3.5" /></button>
+              <button class="icon-btn" title="Remove from pool" aria-label="Remove from pool" onclick={() => removeFromPool(pool, modelID)}><Trash2 class="w-3.5 h-3.5" /></button>
+            </div>
+          {/each}
+        </div>
+
+        <label class="form-field mt-3 max-w-sm">
+          <span>Add model to pool</span>
+          <select class="select w-full" value="" onchange={(e) => { addToPool(pool, e.currentTarget.value); e.currentTarget.value = ''; }}>
+            <option value="">Choose a configured model</option>
+            {#each draft.models.filter((m) => !pool.models.includes(m.id)) as model}
+              <option value={model.id}>{model.name} ({model.provider}/{model.model})</option>
+            {/each}
+          </select>
+        </label>
+    </div>
+  {:else}
+    <p class="text-sm text-muted">No model pools yet.</p>
+  {/if}
+</details>

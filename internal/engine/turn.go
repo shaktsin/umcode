@@ -270,6 +270,10 @@ func (e *Engine) startTurn(ctx context.Context, p turnRequest) (protocol.Turn, e
 		ID: store.NewID("trn"), ThreadID: th.ID, Status: protocol.TurnRunning,
 		Selection: p.Override, Resolved: res.sel, StartedAt: time.Now().UTC(),
 	}
+	// Retain the effective pool even when inherited from thread or app defaults.
+	if res.poolID != "" {
+		turn.Selection.Provider, turn.Selection.Model = protocol.PoolProvider, res.poolID
+	}
 	executionBase := e.baseCtx
 	if delegationChild(ctx) {
 		if shared := delegation.BudgetFromContext(ctx); shared != nil && shared.Context() != nil {

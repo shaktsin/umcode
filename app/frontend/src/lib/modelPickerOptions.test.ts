@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { modelPickerOptions, poolModelIds, toggleModelSelection } from './modelPickerOptions';
+import { modelPickerOptions, poolModelIds, poolUnavailableReason, toggleModelSelection } from './modelPickerOptions';
 import type { ConfiguredModel, Credential, Model } from './types';
 
 const claude: ConfiguredModel = { id: 'claude-default', name: 'Claude', provider: 'claude', model: 'claude-sonnet-5', enabled: true };
@@ -55,4 +55,13 @@ describe('Local Workbench model choices', () => {
     expect(toggleModelSelection([localChoice.id], localChoice, choices)).toEqual([]);
     expect(toggleModelSelection(['claude-default'], choices.find(m => m.provider === 'openai')!, choices)).toEqual(['claude-default', 'catalog:openai/gpt-5.6-terra']);
   });
+});
+
+it('explains unavailable pool members and allows a connected fallback', () => {
+  const backup = { ...claude, id: 'backup', provider: 'openai' };
+  const pool = { id: 'p', name: 'Coding', strategy: 'priority' as const, enabled: true, models: [claude.id, backup.id] };
+  expect(poolUnavailableReason(pool, [claude, backup], [])).toMatch(/Connect a pool provider/);
+  expect(poolUnavailableReason(pool, [claude, backup], [backup])).toBe('');
+  expect(poolUnavailableReason(pool, [{ ...claude, enabled: false }], [])).toMatch(/Enable a model/);
+  expect(poolUnavailableReason(pool, [claude, { ...backup, provider: 'workbench_local' }], [claude])).toMatch(/individually/);
 });
