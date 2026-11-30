@@ -1,4 +1,4 @@
-import type { ConfiguredModel, Credential, Model } from './types';
+import type { ConfiguredModel, Credential, Model, ModelPool } from './types';
 
 /** Models that can be selected in chat, based on enabled provider credentials.
  * Catalog entries are choices, not approvals: only persist them when selected
@@ -26,6 +26,14 @@ export function modelPickerOptions(
     });
   }
   return result;
+}
+
+export function poolUnavailableReason(pool: ModelPool, configured: ConfiguredModel[], choices: ConfiguredModel[]): string {
+  const members = configured.filter(model => pool.models.includes(model.id));
+  if (members.some(model => model.provider === 'workbench_local')) return 'Choose local models individually';
+  if (choices.some(model => pool.models.includes(model.id))) return '';
+  if (!members.some(model => model.enabled)) return 'Enable a model in Settings → Models';
+  return 'Connect a pool provider in Settings → Providers';
 }
 
 /** Persist newly selected catalog choices only when a multi-model pool is made. */

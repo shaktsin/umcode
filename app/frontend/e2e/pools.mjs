@@ -28,41 +28,35 @@ await step('wake anything resting from an earlier run', async () => {
 });
 
 await step('add a second configured model', async () => {
-  // Start clean so reruns don't pile up rows.
-  for (let i = 0; i < 6 && (await p.getByRole('button', { name: 'Remove pool' }).count()); i++) {
-    await p.getByRole('button', { name: 'Remove pool' }).first().click();
+  const pools = p.locator('details').filter({ has: p.locator('summary', { hasText: /^Model pools$/ }) });
+  await pools.locator('summary').click();
+  while (await pools.getByRole('button', { name: 'Remove pool', exact: true }).count()) {
+    await pools.getByRole('button', { name: 'Remove pool', exact: true }).click();
   }
-  for (let i = 0; i < 6 && (await p.getByRole('button', { name: 'Remove model' }).count()) > 1; i++) {
-    await p.getByRole('button', { name: 'Remove model' }).last().click();
-    await p.waitForTimeout(150);
-  }
-  if (await p.getByRole('button', { name: /Save changes/ }).isEnabled()) {
-    await p.getByRole('button', { name: /Save changes/ }).click();
-    await p.waitForTimeout(600);
-  }
-  const add = p.locator('div.card', { hasText: 'Add model' }).last();
-  if (await p.getByRole('row', { name: /local-qwen/ }).count()) return;
-  const existing = await p.locator('input.font-mono').count();
-  await add.getByPlaceholder('Daily model').fill('Backup qwen');
-  await add.getByRole('combobox').selectOption('openai_compatible');
-  await add.getByPlaceholder('Provider model ID').fill('local-qwen');
-  await add.getByRole('button', { name: 'Add' }).click();
-  await p.waitForTimeout(300);
-  if ((await p.locator('input.font-mono').count()) <= existing) throw new Error('model row was not added');
+  const custom = p.locator('details').filter({ has: p.locator('summary', { hasText: 'Add a custom model ID' }) });
+  await custom.locator('summary').click();
+  if (await custom.getByText('openai_compatible/local-qwen', { exact: true }).count()) return;
+  await custom.getByPlaceholder('My model').fill('Backup qwen');
+  await custom.getByRole('combobox').selectOption('openai_compatible');
+  await custom.getByPlaceholder('Provider model ID').fill('local-qwen');
+  await custom.getByRole('button', { name: 'Add', exact: true }).click();
 });
 await p.screenshot({ path: scheme + '-pool-01-models.png' });
 
 await step('create a pool with both models and make it the default', async () => {
-  await p.locator('summary').filter({ hasText: /^Model pools$/ }).click();
   await p.getByPlaceholder('Coding pool').fill('Everything');
-  await p.getByRole('button', { name: 'Add pool' }).click();
-  await p.waitForTimeout(300);
+  await p.getByRole('button', { name: /add pool$/i }).click();
+  await p.locator('aside nav').getByRole('button', { name: 'Chat' }).click();
+  await openModels();
+  await p.getByRole('tab', { name: 'Everything', exact: true }).click();
   const poolCard = p.getByRole('tabpanel', { name: 'Everything' });
   const addToPool = poolCard.getByRole('combobox').last();
   const qwen = (await addToPool.locator('option').allTextContents()).find((t) => /local-qwen/.test(t));
   if (!qwen) throw new Error('the new model is not offered to the pool');
   await addToPool.selectOption({ label: qwen });
-  await p.waitForTimeout(200);
+  await p.locator('aside nav').getByRole('button', { name: 'Chat' }).click();
+  await openModels();
+  await poolCard.getByText('openai_compatible/local-qwen', { exact: true }).waitFor();
   await p.locator('select').filter({ hasText: 'No default pool' }).selectOption({ label: 'Everything' });
   await p.getByRole('button', { name: /Save changes/ }).click();
   await p.getByText('Models and pools saved.').first().waitFor({ timeout: 5000 });

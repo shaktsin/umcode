@@ -4,7 +4,7 @@
   import PillMenu from './PillMenu.svelte';
   import { complexityPillLabel, levelMenuItems, nextComplexity } from '$lib/complexityPill';
   import { app } from '$lib/stores/app.svelte';
-  import { modelPickerOptions, poolModelIds, toggleModelSelection } from '$lib/modelPickerOptions';
+  import { modelPickerOptions, poolModelIds, poolUnavailableReason, toggleModelSelection } from '$lib/modelPickerOptions';
   import type { Complexity, ConfiguredModel, ModelPool, ModelSelection, RoutingConfig } from '$lib/types';
 
   let { value, onchange, compact = false }: { value: ModelSelection; onchange: (v: ModelSelection) => void; compact?: boolean } = $props();
@@ -18,7 +18,7 @@
   };
   const pools = $derived(app.routing?.pools ?? []);
   const pickerModels = $derived(modelPickerOptions(app.models, app.routing?.models ?? [], app.credentials));
-  const visiblePools = $derived(pools.filter((pool) => pool.enabled && !pool.models.some((id) => pickerModels.some((model) => model.id === id && model.provider === 'workbench_local')) && pool.models.some((id) => pickerModels.some((model) => model.id === id))));
+  const visiblePools = $derived(pools.filter(pool => pool.enabled));
   const configuredByProvider = $derived.by(() => {
     const groups: Record<string, ConfiguredModel[]> = {};
     for (const model of pickerModels) {
@@ -133,10 +133,11 @@
           <div class="mt-2 border-t border-line pt-2">
             <p class="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted">Pools</p>
             {#each visiblePools as pool (pool.id)}
-              <button class="w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-left text-xs hover:bg-raised" onclick={() => usePool(pool)}>
+              {@const reason = poolUnavailableReason(pool, app.routing.models, pickerModels)}
+              <button class="w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-left text-xs enabled:hover:bg-raised disabled:text-muted" disabled={!!reason} onclick={() => usePool(pool)}>
                 <Layers3 class="w-3.5 h-3.5 text-muted" />
-                <span class="flex-1 truncate">{pool.name}</span>
-                <span class="text-[10px] text-faint">{pool.models.length} models</span>
+                <span class="min-w-0 flex-1"><span class="block truncate">{pool.name}</span>{#if reason}<span class="block text-[10px] text-muted">{reason}</span>{/if}</span>
+                <span class="text-[10px] text-faint">{pool.models.length} {pool.models.length === 1 ? 'model' : 'models'}</span>
                 {#if value.provider === 'pool' && value.model === pool.id}<Check class="w-3.5 h-3.5 text-accent" />{/if}
               </button>
             {/each}

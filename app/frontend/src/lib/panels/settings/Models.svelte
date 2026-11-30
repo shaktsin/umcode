@@ -1,18 +1,48 @@
+<script module lang="ts">
+  import { app } from '$lib/stores/app.svelte';
+  import { errMsg } from '$lib/format';
+  import type { RoutingConfig } from '$lib/types';
+
+  let draft = $state<RoutingConfig>({ models: [], pools: [] });
+  let revision = 0;
+  let dirty = $state(false);
+  let saving = $state(false);
+  let selectedPoolId = $state('');
+  let poolsOpen = $state(false);
+
+  let queued: { config: RoutingConfig; revision: number; notify: boolean } | undefined;
+
+  async function save(notify = false) {
+    queued = { config: $state.snapshot(draft), revision, notify };
+    if (saving) return;
+    saving = true;
+    try {
+      while (queued) {
+        const request = queued;
+        queued = undefined;
+        try {
+          app.routing = await app.call<RoutingConfig>('routing/set', request.config);
+          if (revision === request.revision) dirty = false;
+          window.dispatchEvent(new CustomEvent('umcode:routing'));
+          if (request.notify) app.toast('info', 'Models and pools saved.');
+        } catch (error) {
+          app.toast('error', errMsg(error));
+        }
+      }
+    } finally {
+      saving = false;
+    }
+  }
+</script>
+
 <script lang="ts">
   let { jevConfigured, openJevProvider }: { jevConfigured?: boolean; openJevProvider: () => void } = $props();
   import ModelCapacitySettings from './ModelCapacitySettings.svelte';
   import { ArrowDown, ArrowUp, Plus, RefreshCw, Save, Trash2 } from '@lucide/svelte';
-  import { app } from '$lib/stores/app.svelte';
-  import { errMsg } from '$lib/format';
-  import type { ConfiguredModel, ModelHealthRow, ModelPool, RoutingConfig } from '$lib/types';
+  import type { ConfiguredModel, ModelHealthRow, ModelPool } from '$lib/types';
 
-  let draft = $state<RoutingConfig>({ models: [], pools: [] });
-  let loaded = $state(false);
-  let dirty = $state(false);
-  let saving = $state(false);
   let newModel = $state({ name: '', provider: 'claude', model: '' });
   let newPoolName = $state('');
-  let selectedPoolId = $state('');
   const pool = $derived(draft.pools.find((item) => item.id === selectedPoolId) ?? draft.pools[0]);
 
   function navigateTabs(event: KeyboardEvent, index: number) {
@@ -36,10 +66,9 @@
   };
 
   $effect(() => {
-    if (!loaded && app.routing) {
+    if (!dirty && app.catalogReady) {
       // $state.snapshot first: a reactive proxy cannot be structured-cloned.
       draft = structuredClone($state.snapshot(app.routing));
-      loaded = true;
     }
   });
 
@@ -75,7 +104,10 @@
     return `${prefix}_${crypto.randomUUID().replaceAll('-', '').slice(0, 12)}`;
   }
 
-  function changed() { dirty = true; }
+  function changed() {
+    revision++;
+    dirty = true;
+  }
 
   function addModel() {
     const name = newModel.name.trim();
@@ -132,6 +164,7 @@
   }
 
   function addPool() {
+    if (saving || !app.catalogReady) return;
     const name = newPoolName.trim();
     const first = draft.models.find((m) => m.enabled);
     if (!name || !first) {
@@ -142,6 +175,7 @@
     draft.pools.push({ id: selectedPoolId, name, strategy: 'priority', models: [first.id], enabled: true });
     newPoolName = '';
     changed();
+    void save();
   }
 
   function removePool(id: string) {
@@ -154,6 +188,7 @@
     if (id && !pool.models.includes(id)) {
       pool.models.push(id);
       changed();
+      void save();
     }
   }
 
@@ -164,6 +199,7 @@
     }
     pool.models = pool.models.filter((modelID) => modelID !== id);
     changed();
+    void save();
   }
 
   function move(pool: ModelPool, index: number, direction: -1 | 1) {
@@ -171,28 +207,13 @@
     if (next < 0 || next >= pool.models.length) return;
     [pool.models[index], pool.models[next]] = [pool.models[next], pool.models[index]];
     changed();
+    void save();
   }
 
   function modelByID(id: string): ConfiguredModel | undefined {
     return draft.models.find((m) => m.id === id);
   }
 
-  async function save() {
-    saving = true;
-    try {
-      const result = await app.call<RoutingConfig>('routing/set', $state.snapshot(draft));
-      app.routing = result;
-      draft = structuredClone(result);
-      dirty = false;
-      // Open chats are showing what they would run on; that just changed.
-      window.dispatchEvent(new CustomEvent('umcode:routing'));
-      app.toast('info', 'Models and pools saved.');
-    } catch (e) {
-      app.toast('error', errMsg(e));
-    } finally {
-      saving = false;
-    }
-  }
 </script>
 
 <div class="flex items-start gap-4 mb-5">
@@ -200,7 +221,7 @@
     <h2 class="text-base font-semibold text-ink">Models</h2>
     <p class="text-sm text-muted mt-1 max-w-2xl">Choose models from your provider catalog to make them available in chats. Access is verified when you use a model.</p>
   </div>
-  <button class="btn-primary ml-auto" disabled={!dirty || saving} onclick={save}>
+  <button class="btn-primary ml-auto" disabled={!dirty || saving} onclick={() => save(true)}>
     <Save class="w-4 h-4" />{saving ? 'Saving' : 'Save changes'}
   </button>
 </div>
@@ -286,13 +307,13 @@
   {/if}
 </details>
 
-<details class="card p-4 mb-5">
+<details class="card p-4 mb-5" bind:open={poolsOpen}>
   <summary class="cursor-pointer text-sm font-medium text-ink">Model pools</summary>
   <p class="text-xs text-muted mt-2">Group models so chat can switch when a model reaches a quota or rate limit.</p>
   <div class="my-4 flex flex-wrap items-end gap-x-8 gap-y-3">
     <form class="flex flex-wrap items-end gap-2" onsubmit={(event) => { event.preventDefault(); addPool(); }}>
       <label class="form-field min-w-0"><span>New pool name</span><input class="input w-full" placeholder="Coding pool" bind:value={newPoolName} /></label>
-      <button type="submit" class="btn-outline h-9" disabled={!newPoolName.trim()}><Plus class="w-4 h-4" />Add pool</button>
+      <button type="submit" class="btn-outline h-9" disabled={!newPoolName.trim() || saving || !app.catalogReady}><Plus class="w-4 h-4" /> {dirty ? 'Save changes and add pool' : 'Add pool'}</button>
     </form>
     {#if draft.pools.length}
       <label class="form-field">
